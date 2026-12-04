@@ -2,6 +2,8 @@
 
 By: stefan@dyalog.com
 
+If you are coming to Dyalog APL from a different software engineering tradition, you will find nothing new here other than an example of integrating Dyalog components into a modern architecture. As an APL'er, you might want to consider whether you can save yourself some time and effort by focusing on core business logic where APL really shines, while taking advantage of standard components to handle infrastructure and storage.
+
 My aim today is to build a fairly complete, reasonably scalable, (but ultimately still a toy) webservice where Dyalog APL's [Jarvis](https://dyalog.github.io/Jarvis/) functions as the application server holding the main business logic. I want to demonstrate an architecture pattern, rather than the code itself in detail so that you could get started with exposing your particular business data via an API. The application we walk through below should be runnable; you can check out the final state in its GitHub repository, [xpqz/webservice](https://github.com/xpqz/webservice).
 
 The title talks about "building from standard parts" -- what does that even mean? As APLers, traditionally, many of us choose to "live in the session", and build every aspect of our systems in APL. This approach has served us well, and the advantage is that an APLer then can retain a good working knowledge of every part of their system. The disadvantage is that we forego the investment and development that has gone into non-APL system building blocks, and that we risk re-inventing the wheel, or solving problems that has already been solved in other contexts. 
@@ -18,7 +20,7 @@ We're going to build our application using Docker Compose as our orchestration f
 
 I will assume broad familiarity with [HTTP](https://en.wikipedia.org/wiki/HTTP) and [JSON](https://www.json.org/) and that you are somewhat comfortable typing commands into a terminal. I will also assume you know your way around Jarvis, and -- needless to say -- Dyalog APL. I'll be using Dyalog v20, and make good use of its [array notation](https://docs.dyalog.com/20.0/programming-reference-guide/introduction/arrays/array-notation/).
 
-We're building this in Docker containers but won't go too deep on Docker beyond using it. I will be treating the database mostly as a black box, but if you are interested in its [schema](https://github.com/xpqz/webservice/blob/main/db/init/01-schema.sql), you can examine that in the repository. If reading tiny bits of [SQL](https://en.wikipedia.org/wiki/SQL) doesn't put you off your breakfast, that helps, too.
+We're building this in Docker containers but won't go too deep on Docker beyond using it. I will be treating the database mostly as a black box, but if you are interested in its [schema](https://github.com/xpqz/webservice/blob/main/db/init/01-schema.sql), you can examine that in the repository. If you can read tiny bits of [SQL](https://en.wikipedia.org/wiki/SQL), that helps, too.
 
 Inevitably, this touches tools and components that are uncommon in use in typical APL shops. I will try to introduce such briefly and suggest further reading. Two tools we'll be calling on occasionally are [curl](https://curl.se/) and [jq](https://jqlang.org/). `curl` is a command-line HTTP client; think of it as Dyalog's [HttpCommand](https://dyalog.github.io/HttpCommand/), but for the terminal. 
 
@@ -26,7 +28,7 @@ Inevitably, this touches tools and components that are uncommon in use in typica
 
 If you're coding along, you may want to install those if they didn't come with your system already. 
 
-> **Note**: on Microsoft Windows, you need [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/), and it must be running. The `docker` commands work in any terminal, but the `curl` examples and the repository's scripts are written for a Unix shell (bash). The smoothest route is a Linux distribution under [WSL2](https://learn.microsoft.com/en-us/windows/wsl/install), such as Ubuntu, with Docker Desktop's WSL integration turned on for it (Settings → Resources → WSL integration), and jq installed there (`sudo apt install jq` on Ubuntu). Everything below then works exactly as written. Git Bash, which comes with [Git for Windows](https://gitforwindows.org/), works too, with one catch: Git's own `curl` turns non-ASCII characters on the command line into `?`, so the APL glyph in one of the examples below would be stored as `?`. Run `alias curl=/c/Windows/System32/curl.exe` first to use Windows' own curl, which doesn't have that problem. Install jq with `winget install jqlang.jq` and open a new terminal. The `curl` examples won't work in PowerShell, which quotes arguments differently, but after them you'll find the same requests written for PowerShell.
+> **Note**: on Microsoft Windows, you need [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/), and it _must be running_. The `docker` commands work in any terminal, but the `curl` examples and the repository's scripts are written for a Unix shell (bash). The smoothest route is a Linux distribution under [WSL2](https://learn.microsoft.com/en-us/windows/wsl/install), such as Ubuntu, with Docker Desktop's WSL integration turned on for it (Settings → Resources → WSL integration), and jq installed there (`sudo apt install jq` on Ubuntu). Everything below then works exactly as written. Git Bash, which comes with [Git for Windows](https://gitforwindows.org/), works too, with one catch: Git's own `curl` turns non-ASCII characters on the command line into `?`, so the APL glyph in one of the examples below would be stored as `?`. Run `alias curl=/c/Windows/System32/curl.exe` first to use Windows' own curl, which doesn't have that problem. Install jq with `winget install jqlang.jq` and open a new terminal. The `curl` examples won't work in PowerShell, which quotes arguments differently, but after them you'll find the same requests written for PowerShell.
 
 > **Note**: on Linux with plain Docker Engine (rather than Docker Desktop), `docker` commands fail with "permission denied" on `/var/run/docker.sock` until your user is in the `docker` group: run `sudo usermod -aG docker $USER`, then log out and back in. Be aware that membership of that group amounts to root access on the machine.
 
@@ -46,14 +48,14 @@ To follow along, you need Docker with Compose, plus curl and jq. Clone the repos
 git clone https://github.com/xpqz/webservice.git
 cd webservice
 docker compose up -d --build --scale worker=3 --wait
-db/seed/load.sh
+bash db/seed/load.sh
 ```
 
-The first build downloads Dyalog and takes a few minutes. `--wait` returns once everything reports healthy. The examples below assume exactly this starting point: the demo data and nothing else, so the first new issue gets number 41. To get back to it later, run `docker compose down -v` (which deletes the data), then the last two commands again.
+The first build downloads Dyalog and takes several minutes. `--wait` returns once everything reports healthy. The examples below assume exactly this starting point: the demo data and nothing else, so the first new issue gets number 41. To get back to it later, run `docker compose down -v` (which deletes the data), then the last two commands again.
 
 ### Trying the API
 
-Here are seven interactions covering creating, reading, updating and listing, and two kinds of error. The outputs are real; the pretty-printed ones are passed through `jq`.
+Here are seven interactions covering creating, reading, updating and listing, and two kinds of error. The outputs are real; the pretty-printed ones are passed through `jq`. What follows are commands for `curl` in a macOS, Linux or WSL2 terminal. If you're using PowerShell or Dyalog's HttpCommand in the session, you can skim read the next section, and find dedicated examples below.
 
 **Create a label**
 ```sh
@@ -80,7 +82,12 @@ curl -s -X POST localhost:8080/issues \
   "comments": 0,
   "created_at": "2026-10-22T11:47:38Z",
   "labels": [
-    { "color": "5319e7", "description": null, "id": 8, "name": "performance" }
+    {
+      "color": "5319e7",
+      "description": null,
+      "id": 8,
+      "name": "performance"
+    }
   ],
   "number": 41,
   "state": "open",
@@ -124,7 +131,13 @@ curl -s -X PATCH localhost:8080/issues/41 \
 curl -s 'localhost:8080/issues?state=closed&labels=performance' | jq '[.[] | {number, title, state}]'
 ```
 ```json
-[ { "number": 41, "title": "⍸ is slow on long Boolean vectors", "state": "closed" } ]
+[
+  {
+    "number": 41,
+    "title": "⍸ is slow on long Boolean vectors",
+    "state": "closed"
+  }
+]
 ```
 
 **A validation error, in GitHub's error format**
@@ -201,6 +214,9 @@ Nothing about the API is specific to `curl`. Here is the "list with filters" req
       r
 [rc: 0 | msg:  | HTTP Status: 200 "OK" | ≢Data: 3]
       ↑r.Data.(number title)
+11  Expunge returns a shy result
+10  Namespace structure is destroyed if repeatedly trace and edit a method in a deeply nested linked namespace
+ 8  -preloaded should allow patching since a given cutoff
       r.Data[1].labels.name
  bug  HIGH
       r.GetHeader 'X-Worker'
@@ -368,9 +384,9 @@ docker compose up -d --build --scale worker=3 --wait
 This is [worker/Dockerfile](https://github.com/xpqz/webservice/blob/main/worker/Dockerfile), the recipe for a worker:
 
 ```dockerfile
-# A worker is plain Debian plus four packages:
+# A worker is plain Debian plus five packages:
 # Dyalog (from dyalog.com), unixODBC and the Postgres ODBC driver (from apt),
-# and Stark + Jarvis (two source files from GitHub).
+# and Stark and Jarvis (one source file each from GitHub).
 FROM debian:bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -390,9 +406,12 @@ RUN set -eux; \
     apt-get update; apt-get install -y --no-install-recommends "/tmp/$deb"; \
     rm -rf "/tmp/$deb" /var/lib/apt/lists/*
 
-ARG STARK_VERSION=v0.2.5
-ADD https://raw.githubusercontent.com/dyalog-labs/stark/${STARK_VERSION}/APLSource/Stark.aplc /opt/stark/Stark.aplc
-ADD https://raw.githubusercontent.com/dyalog-labs/stark/${STARK_VERSION}/APLSource/Jarvis.aplc /opt/stark/Jarvis.aplc
+ARG JARVIS_VERSION=v1.23.1
+ADD https://raw.githubusercontent.com/Dyalog/Jarvis/${JARVIS_VERSION}/Source/Jarvis.dyalog /opt/apl/Jarvis.dyalog
+
+# Stark has no release without a bundled Jarvis yet, so pin the master commit that removed it.
+ARG STARK_VERSION=d1b7241fdad8dfbd52138a36d379132d14f601bb
+ADD https://raw.githubusercontent.com/dyalog-labs/stark/${STARK_VERSION}/APLSource/Stark.aplc /opt/apl/Stark.aplc
 
 COPY app/ /worker/app/
 ```
@@ -401,7 +420,7 @@ Read from the top, it does four things:
 
 1. **Start from a minimal Debian 12.** Install `unixodbc` (the ODBC driver manager) and `odbc-postgresql` (the Postgres driver) from Debian's own package repositories, plus a UTF-8 locale.
 2. **Install Dyalog** the same way you would on any Linux machine: download Dyalog's `.deb` package from dyalog.com and install it with `apt-get`, which pulls in whatever it depends on. The `case` statement picks the arm64 or x86-64 package to match the machine doing the build, so the same file builds natively on an Apple Silicon laptop and on an Intel server. The version is pinned in `DYALOG_APL_VERSION`.
-3. **Fetch Stark and Jarvis** as two source files from Stark's [GitHub repository](https://github.com/dyalog-labs/stark), pinned to a release tag.
+3. **Fetch Jarvis and Stark**, one source file each from their GitHub repositories ([Jarvis](https://github.com/Dyalog/Jarvis), [Stark](https://github.com/dyalog-labs/stark)), each pinned to an exact version: Jarvis to a release tag, Stark to a commit, as its current code has not been released yet.
 4. **Copy in our own APL source.**
 
 When a worker starts, compose runs `dyalogscript /worker/app/Run.apls`, which loads Jarvis, Stark and our code and starts the server.
@@ -591,6 +610,8 @@ ELSIF NEW.state = 'open' AND OLD.state = 'closed' THEN
     NEW.state_reason := 'reopened';
 END IF;
 ```
+
+You can see the triggers and stored procedures in [the schema file](https://github.com/xpqz/webservice/blob/main/db/init/01-schema.sql).
 
 Likewise, the JSON documents the API returns are built by database views (postgres has exceptional native [support for JSON](https://www.postgresql.org/docs/current/datatype-json.html)), and the list endpoints are database functions that filter, sort and page in one query.
 

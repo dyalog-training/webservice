@@ -1,6 +1,6 @@
-# A worker is plain Debian plus four packages:
+# A worker is plain Debian plus five packages:
 # Dyalog (from dyalog.com), unixODBC and the Postgres ODBC driver (from apt),
-# and Stark + Jarvis (two source files from GitHub).
+# and Stark and Jarvis (one source file each from GitHub).
 FROM debian:bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -20,8 +20,11 @@ RUN set -eux; \
     apt-get update; apt-get install -y --no-install-recommends "/tmp/$deb"; \
     rm -rf "/tmp/$deb" /var/lib/apt/lists/*
 
-ARG STARK_VERSION=v0.2.5
-ADD https://raw.githubusercontent.com/dyalog-labs/stark/${STARK_VERSION}/APLSource/Stark.aplc /opt/stark/Stark.aplc
-ADD https://raw.githubusercontent.com/dyalog-labs/stark/${STARK_VERSION}/APLSource/Jarvis.aplc /opt/stark/Jarvis.aplc
+ARG JARVIS_VERSION=v1.23.1
+ADD https://raw.githubusercontent.com/Dyalog/Jarvis/${JARVIS_VERSION}/Source/Jarvis.dyalog /opt/apl/Jarvis.dyalog
+
+# Stark has no release without a bundled Jarvis yet, so pin the master commit that removed it.
+ARG STARK_VERSION=d1b7241fdad8dfbd52138a36d379132d14f601bb
+ADD https://raw.githubusercontent.com/dyalog-labs/stark/${STARK_VERSION}/APLSource/Stark.aplc /opt/apl/Stark.aplc
 
 COPY app/ /worker/app/
