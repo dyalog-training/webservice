@@ -4,7 +4,7 @@ By: stefan@dyalog.com
 
 If you are coming to Dyalog APL from a different software engineering tradition, you will find nothing new here other than an example of integrating Dyalog components into a modern architecture. As an APL'er, you might want to consider whether you can save yourself some time and effort by focusing on core business logic where APL really shines, while taking advantage of standard components to handle infrastructure and storage.
 
-My aim today is to build a fairly complete, reasonably scalable, (but ultimately still a toy) webservice where Dyalog APL's [Jarvis](https://dyalog.github.io/Jarvis/) functions as the application server holding the main business logic. I want to demonstrate an architecture pattern, rather than the code itself in detail so that you could get started with exposing your particular business data via an API. The application we walk through below should be runnable; you can check out the final state in its GitHub repository, [xpqz/webservice](https://github.com/xpqz/webservice).
+My aim today is to build a fairly complete, reasonably scalable, (but ultimately still a toy) webservice where Dyalog APL's [Jarvis](https://dyalog.github.io/Jarvis/) functions as the application server holding the main business logic. I want to demonstrate an architecture pattern, rather than the code itself in detail so that you could get started with exposing your particular business data via an API. The application we walk through below should be runnable; you can check out the final state in its GitHub repository, [dyalog-training/webservice](https://github.com/dyalog-training/webservice).
 
 The title talks about "building from standard parts" -- what does that even mean? As APLers, traditionally, many of us choose to "live in the session", and build every aspect of our systems in APL. This approach has served us well, and the advantage is that an APLer then can retain a good working knowledge of every part of their system. The disadvantage is that we forego the investment and development that has gone into non-APL system building blocks, and that we risk re-inventing the wheel, or solving problems that has already been solved in other contexts. 
 
@@ -20,7 +20,7 @@ We're going to build our application using Docker Compose as our orchestration f
 
 I will assume broad familiarity with [HTTP](https://en.wikipedia.org/wiki/HTTP) and [JSON](https://www.json.org/) and that you are somewhat comfortable typing commands into a terminal. I will also assume you know your way around Jarvis, and -- needless to say -- Dyalog APL. I'll be using Dyalog v20, and make good use of its [array notation](https://docs.dyalog.com/20.0/programming-reference-guide/introduction/arrays/array-notation/).
 
-We're building this in Docker containers but won't go too deep on Docker beyond using it. I will be treating the database mostly as a black box, but if you are interested in its [schema](https://github.com/xpqz/webservice/blob/main/db/init/01-schema.sql), you can examine that in the repository. If you can read tiny bits of [SQL](https://en.wikipedia.org/wiki/SQL), that helps, too.
+We're building this in Docker containers but won't go too deep on Docker beyond using it. I will be treating the database mostly as a black box, but if you are interested in its [schema](https://github.com/dyalog-training/webservice/blob/main/db/init/01-schema.sql), you can examine that in the repository. If you can read tiny bits of [SQL](https://en.wikipedia.org/wiki/SQL), that helps, too.
 
 Inevitably, this touches tools and components that are uncommon in use in typical APL shops. I will try to introduce such briefly and suggest further reading. Two tools we'll be calling on occasionally are [curl](https://curl.se/) and [jq](https://jqlang.org/). `curl` is a command-line HTTP client; think of it as Dyalog's [HttpCommand](https://dyalog.github.io/HttpCommand/), but for the terminal. 
 
@@ -45,7 +45,7 @@ Note that we won't be targetting GitHub itself: we'll have our own data store. W
 To follow along, you need Docker with Compose, plus curl and jq. Clone the repository, start the stack with three workers, and load the demo data, a snapshot of 40 real issues from Dyalog's [Link](https://github.com/Dyalog/link) project:
 
 ```sh
-git clone https://github.com/xpqz/webservice.git
+git clone https://github.com/dyalog-training/webservice.git
 cd webservice
 docker compose up -d --build --scale worker=3 --wait
 bash db/seed/load.sh
@@ -231,9 +231,9 @@ If you're unfamiliar with Docker's terminology, here are some terms I'll be usin
 
 - An [**image**](https://docs.docker.com/get-started/docker-concepts/the-basics/what-is-an-image/) is a packaged, read-only filesystem plus a start command: the operating system's tools and libraries, the software installed on them, and our files. It is either built from a recipe (a [**Dockerfile**](https://docs.docker.com/reference/dockerfile/)) or downloaded ready-made (`postgres:17`, `nginx:1.29`).
 - A [**container**](https://docs.docker.com/get-started/docker-concepts/the-basics/what-is-a-container/) is a running instance of an image: a process with its own private filesystem and network address. Stopping or restarting a container keeps what it wrote; removing it discards everything it wrote outside mounted storage, and a new one from the same image starts from the same clean state.
-- A [**service**](https://docs.docker.com/reference/compose-file/services/) is a named entry in [compose.yaml](https://github.com/xpqz/webservice/blob/main/compose.yaml): which image to run, with which settings, ports and dependencies. We have four: `postgres`, `worker`, `nginx` and `console`. The service name doubles as a hostname on the private network Compose creates, so `postgres` is how a worker finds the database.
+- A [**service**](https://docs.docker.com/reference/compose-file/services/) is a named entry in [compose.yaml](https://github.com/dyalog-training/webservice/blob/main/compose.yaml): which image to run, with which settings, ports and dependencies. We have four: `postgres`, `worker`, `nginx` and `console`. The service name doubles as a hostname on the private network Compose creates, so `postgres` is how a worker finds the database.
 - A [**replica**](https://docs.docker.com/reference/compose-file/deploy/#replicas) is one of several containers running the same service. `--scale worker=3` starts three identical worker containers, and the name `worker` then resolves to all three addresses. That's what nginx balances across.
-- A [**volume**](https://docs.docker.com/engine/storage/volumes/) is storage managed by Docker that outlives containers. Postgres keeps its data in the `pgdata` volume, so the database survives container removal and recreation (`docker compose down -v` deletes it). We also use [**bind mounts**](https://docs.docker.com/engine/storage/bind-mounts/) to make files from the repository available inside containers, read-only: [nginx.conf](https://github.com/xpqz/webservice/blob/main/nginx/nginx.conf), [db/init](https://github.com/xpqz/webservice/tree/main/db/init) and [console/](https://github.com/xpqz/webservice/tree/main/console). Both are set with the same `volumes:` key in [compose.yaml](https://github.com/xpqz/webservice/blob/main/compose.yaml).
+- A [**volume**](https://docs.docker.com/engine/storage/volumes/) is storage managed by Docker that outlives containers. Postgres keeps its data in the `pgdata` volume, so the database survives container removal and recreation (`docker compose down -v` deletes it). We also use [**bind mounts**](https://docs.docker.com/engine/storage/bind-mounts/) to make files from the repository available inside containers, read-only: [nginx.conf](https://github.com/dyalog-training/webservice/blob/main/nginx/nginx.conf), [db/init](https://github.com/dyalog-training/webservice/tree/main/db/init) and [console/](https://github.com/dyalog-training/webservice/tree/main/console). Both are set with the same `volumes:` key in [compose.yaml](https://github.com/dyalog-training/webservice/blob/main/compose.yaml).
 
 Docker has exceptional [documentation](https://docs.docker.com/). 
 
@@ -263,7 +263,7 @@ A write takes the same path; only step 4 changes, to a call to a database functi
   - Config options for TLS, gzip, timeouts, request-size limits, buffering slow clients, rate limiting, caching, static files and more.
   - Your APL process never faces the internet directly.
 
-This is the entire configuration, [nginx/nginx.conf](https://github.com/xpqz/webservice/blob/main/nginx/nginx.conf):
+This is the entire configuration, [nginx/nginx.conf](https://github.com/dyalog-training/webservice/blob/main/nginx/nginx.conf):
 
 ```nginx
 events {}
@@ -302,7 +302,7 @@ None of this involves our application. nginx never looks inside a request; it wo
   - Isolation: workers and database aren't reachable from outside.
   - The same images move seamlessly to Kubernetes or a cloud runtime later.
 
-This is the whole system, [compose.yaml](https://github.com/xpqz/webservice/blob/main/compose.yaml):
+This is the whole system, [compose.yaml](https://github.com/dyalog-training/webservice/blob/main/compose.yaml):
 
 ```yaml
 services:
@@ -361,7 +361,7 @@ volumes:
   pgdata:
 ```
 
-There are four services. Three of them, `postgres`, `nginx` and `console`, are official images used exactly as published; we only hand them configuration. `postgres` gets its schema from [`db/init`](https://github.com/xpqz/webservice/tree/main/db/init), which the image runs once, the first time it starts with an empty data volume. `nginx` gets the config file we saw above. `console` is a second, unconfigured nginx that serves the browser app's files; more on that later. Only `worker` is built by us, from [`worker/Dockerfile`](https://github.com/xpqz/webservice/blob/main/worker/Dockerfile), which we'll look at next.
+There are four services. Three of them, `postgres`, `nginx` and `console`, are official images used exactly as published; we only hand them configuration. `postgres` gets its schema from [`db/init`](https://github.com/dyalog-training/webservice/tree/main/db/init), which the image runs once, the first time it starts with an empty data volume. `nginx` gets the config file we saw above. `console` is a second, unconfigured nginx that serves the browser app's files; more on that later. Only `worker` is built by us, from [`worker/Dockerfile`](https://github.com/dyalog-training/webservice/blob/main/worker/Dockerfile), which we'll look at next.
 
 Each service is reachable from the others by its name, which is why the workers find the database at `PGHOST: postgres` and nginx finds the workers at `worker:8080`. Only two services publish ports to your machine: nginx on 8080 and the console on 3000. The workers and the database can't be reached from outside at all. (The `${API_PORT:-8080}` form means "the variable `API_PORT` if it is set, otherwise 8080"; the tests use it to run a second copy of the stack on other ports.)
 
@@ -381,7 +381,7 @@ docker compose up -d --build --scale worker=3 --wait
 ### The container image
   - The image is [Debian](https://www.debian.org/), plus Dyalog's own `.deb` Linux package, plus an ODBC driver, plus Jarvis and Stark. Builds natively on arm64 and x86.
 
-This is [worker/Dockerfile](https://github.com/xpqz/webservice/blob/main/worker/Dockerfile), the recipe for a worker:
+This is [worker/Dockerfile](https://github.com/dyalog-training/webservice/blob/main/worker/Dockerfile), the recipe for a worker:
 
 ```dockerfile
 # A worker is plain Debian plus five packages:
@@ -611,7 +611,7 @@ ELSIF NEW.state = 'open' AND OLD.state = 'closed' THEN
 END IF;
 ```
 
-You can see the triggers and stored procedures in [the schema file](https://github.com/xpqz/webservice/blob/main/db/init/01-schema.sql).
+You can see the triggers and stored procedures in [the schema file](https://github.com/dyalog-training/webservice/blob/main/db/init/01-schema.sql).
 
 Likewise, the JSON documents the API returns are built by database views (postgres has exceptional native [support for JSON](https://www.postgresql.org/docs/current/datatype-json.html)), and the list endpoints are database functions that filter, sort and page in one query.
 
@@ -643,7 +643,7 @@ The next screen shows #14 "Support multiple items in a single source file" open,
 
 ![Another screen](figures/console-request-log.png)
 
-The console is a separate client that runs entirely in the browser and knows the service only through its public REST API. All network traffic goes through a single function, `call(method, path, body)` in [`api.js`](https://github.com/xpqz/webservice/blob/main/console/api.js), which wraps fetch, turns API errors into exceptions that carry GitHub's message and field errors, and records every request and response in a capped, reactive log. That log is what the request panel displays, so the console doubles as a window onto the API. The UI is four small components (issue list, issue view, issue form, request log) coordinated by one shared reactive store. The store holds which issue is open, whether a new one is being written, the label filter, and a change counter that the list watches so it reloads after any edit. Every piece of state the console shows is fetched from the API, and nothing is kept locally: the console makes each change through the API and then reloads the views it affects. It doesn't poll, so changes made by another client show up on the next reload. Any other client could do the same job.
+The console is a separate client that runs entirely in the browser and knows the service only through its public REST API. All network traffic goes through a single function, `call(method, path, body)` in [`api.js`](https://github.com/dyalog-training/webservice/blob/main/console/api.js), which wraps fetch, turns API errors into exceptions that carry GitHub's message and field errors, and records every request and response in a capped, reactive log. That log is what the request panel displays, so the console doubles as a window onto the API. The UI is four small components (issue list, issue view, issue form, request log) coordinated by one shared reactive store. The store holds which issue is open, whether a new one is being written, the label filter, and a change counter that the list watches so it reloads after any edit. Every piece of state the console shows is fetched from the API, and nothing is kept locally: the console makes each change through the API and then reloads the views it affects. It doesn't poll, so changes made by another client show up on the next reload. Any other client could do the same job.
 
 Here is the heart of `call()`, trimmed of the bookkeeping for the request log. It's the browser's own `fetch`, sending and receiving JSON, the same exchange `curl` had with the API earlier:
 
@@ -663,7 +663,7 @@ export async function call(method, path, body) {
 }
 ```
 
-And here is how the issue view uses it, from [`app.js`](https://github.com/xpqz/webservice/blob/main/console/app.js). Loading an issue is two GETs, sent in parallel; closing one, or adding a comment, is one call followed by a reload. Responses can arrive out of order, so only the latest load may update the view:
+And here is how the issue view uses it, from [`app.js`](https://github.com/dyalog-training/webservice/blob/main/console/app.js). Loading an issue is two GETs, sent in parallel; closing one, or adding a comment, is one call followed by a reload. Responses can arrive out of order, so only the latest load may update the view:
 
 ```js
 let latest = 0
